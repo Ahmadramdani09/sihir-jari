@@ -13,6 +13,15 @@ enum class GameState { START, PLAYING, GAMEOVER }
 sealed class GameEvent {
     data class CastText(val text: String, val r: Float, val g: Float, val b: Float) : GameEvent()
     object PlayerDamaged : GameEvent()
+    // sound-only events (consumed by SoundManager in MainActivity)
+    object CastFire : GameEvent()
+    object CastLightning : GameEvent()
+    object CastFreeze : GameEvent()
+    object Hit : GameEvent()
+    object EnemyDie : GameEvent()
+    data class Fizzle(val lowPitch: Boolean) : GameEvent()
+    object WaveUp : GameEvent()
+    object GameOver : GameEvent()
 }
 
 /**
@@ -153,6 +162,7 @@ class Game(context: Context) {
 
     private fun gameOver() {
         state = GameState.GAMEOVER
+        events.add(GameEvent.GameOver)
         if (score > bestScore) {
             bestScore = score
             prefs.edit().putInt("best", bestScore).apply()
@@ -193,7 +203,9 @@ class Game(context: Context) {
             }
 
             elapsed += dt
-            wave = 1 + (elapsed / 22f).toInt()
+            val newWave = 1 + (elapsed / 22f).toInt()
+            if (newWave > wave) events.add(GameEvent.WaveUp)
+            wave = newWave
             mana = min(100f, mana + 6.5f * dt)
             if (freezeLeft > 0f) freezeLeft = max(0f, freezeLeft - dt)
 
@@ -237,7 +249,10 @@ class Game(context: Context) {
                     pIter.remove()
                     burst(p.tx, p.ty, p.tz, 1.0f, 0.55f, 0.16f, 16, 0.15f)
                     burst(p.tx, p.ty, p.tz, 1.0f, 0.80f, 0.31f, 8, 0.11f)
-                    if (t != null && enemies.contains(t)) hurtEnemy(t, 2)
+                    if (t != null && enemies.contains(t)) {
+                        events.add(GameEvent.Hit)
+                        hurtEnemy(t, 2)
+                    }
                 } else if (dist > 1e-4f) {
                     p.x += dx / dist * step
                     p.y += dy / dist * step
@@ -289,6 +304,7 @@ class Game(context: Context) {
         if (e.hpLeft <= 0 && enemies.remove(e)) {
             kills++
             score += e.kind.score
+            events.add(GameEvent.EnemyDie)
             burst(e.x, chestY(e), e.z, 0.75f, 0.63f, 1.0f, 18, 0.15f)
             burst(e.x, chestY(e), e.z, 1.0f, 1.0f, 1.0f, 6, 0.10f)
         }
@@ -337,6 +353,7 @@ class Game(context: Context) {
         when (spell) {
             Spell.FIRE -> {
                 if (!spendMana(costFire)) return
+                events.add(GameEvent.CastFire)
                 events.add(GameEvent.CastText("Bola Api!", 1.0f, 0.67f, 0.24f))
                 val target = enemies.maxWithOrNull(compareBy({ it.depth }, { it.hpLeft }))
                 if (target != null) {
@@ -349,6 +366,7 @@ class Game(context: Context) {
             }
             Spell.LIGHTNING -> {
                 if (!spendMana(costLightning)) return
+                events.add(GameEvent.CastLightning)
                 events.add(GameEvent.CastText("Sambaran Petir!", 0.67f, 0.86f, 1.0f))
                 screenFlash = 0.85f
                 val snapshot = ArrayList(enemies)
@@ -360,12 +378,14 @@ class Game(context: Context) {
             }
             Spell.FREEZE -> {
                 if (!spendMana(costFreeze)) return
+                events.add(GameEvent.CastFreeze)
                 events.add(GameEvent.CastText("Beku Es!", 0.63f, 0.92f, 1.0f))
                 freezeLeft = freezeDuration
                 for (e in enemies) burst(e.x, chestY(e), e.z, 0.67f, 0.90f, 1.0f, 5, 0.10f)
             }
             null -> {
                 burst(0f, 1.7f, -2.6f, 0.59f, 0.59f, 0.63f, 7, 0.11f)
+                events.add(GameEvent.Fizzle(false))
                 events.add(GameEvent.CastText("?", 0.78f, 0.78f, 0.82f))
             }
         }
@@ -374,6 +394,7 @@ class Game(context: Context) {
     private fun spendMana(cost: Float): Boolean {
         if (mana < cost) {
             manaFlash = 1f
+            events.add(GameEvent.Fizzle(true))
             events.add(GameEvent.CastText("Mana kurang!", 1.0f, 0.47f, 0.47f))
             return false
         }

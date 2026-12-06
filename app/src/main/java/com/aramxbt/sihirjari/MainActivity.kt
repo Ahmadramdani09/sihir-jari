@@ -17,6 +17,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var game: Game
+    private lateinit var sound: SoundManager
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: GameRenderer
     private lateinit var hudView: HudView
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
 
         game = Game(this)
+        sound = SoundManager(this)
         renderer = GameRenderer(game)
 
         glView = GLSurfaceView(this)
@@ -184,11 +186,60 @@ class MainActivity : Activity() {
         card.addView(bodyText("Lingkaran = Beku Es (30 mana)", 13f, Color.rgb(170, 240, 255)))
         startBestText = bodyText("", 14f, Color.rgb(255, 230, 140))
         spaced(startBestText, 10f); card.addView(startBestText)
+        card.addView(buildToggleRow())
         card.addView(actionButton("MULAI") {
+            sound.playClick()
+            sound.startMusic()
             game.startGame()
             applyState(GameState.PLAYING, game.hudSnapshot())
         })
         return card
+    }
+
+    private var sfxToggleBtn: Button? = null
+    private var musicToggleBtn: Button? = null
+
+    private fun toggleButton(label: () -> String, onToggle: () -> Unit): Button {
+        val btn = Button(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(225, 228, 245))
+            val bg = GradientDrawable()
+            bg.setColor(Color.argb(160, 40, 44, 84))
+            bg.cornerRadius = dp(10f)
+            bg.setStroke(dp(1.2f).toInt(), Color.rgb(110, 120, 210))
+            background = bg
+            setOnClickListener { onToggle() }
+        }
+        btn.text = label()
+        val lp = LinearLayout.LayoutParams(0, dp(42f).toInt(), 1f)
+        lp.marginStart = dp(4f).toInt()
+        lp.marginEnd = dp(4f).toInt()
+        btn.layoutParams = lp
+        return btn
+    }
+
+    private fun buildToggleRow(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER
+        val sfxBtn = toggleButton({ if (sound.sfxOn) "SUARA: AKTIF" else "SUARA: MATI" }) {
+            sound.setSfx(!sound.sfxOn)
+            sfxToggleBtn?.text = if (sound.sfxOn) "SUARA: AKTIF" else "SUARA: MATI"
+            sound.playClick()
+        }
+        sfxToggleBtn = sfxBtn
+        val musicBtn = toggleButton({ if (sound.musicOn) "MUSIK: AKTIF" else "MUSIK: MATI" }) {
+            sound.setMusic(!sound.musicOn)
+            musicToggleBtn?.text = if (sound.musicOn) "MUSIK: AKTIF" else "MUSIK: MATI"
+            sound.playClick()
+        }
+        musicToggleBtn = musicBtn
+        row.addView(sfxBtn)
+        row.addView(musicBtn)
+        val lp = LinearLayout.LayoutParams(-1, -2)
+        lp.topMargin = dp(14f).toInt()
+        row.layoutParams = lp
+        return row
     }
 
     private fun buildGameOverPanel(): LinearLayout {
@@ -203,6 +254,8 @@ class MainActivity : Activity() {
         overBestText = bodyText("", 15f, Color.rgb(255, 230, 140))
         spaced(overBestText, 4f); card.addView(overBestText)
         card.addView(actionButton("MAIN LAGI") {
+            sound.playClick()
+            sound.startMusic()
             game.startGame()
             applyState(GameState.PLAYING, game.hudSnapshot())
         })
@@ -251,10 +304,19 @@ class MainActivity : Activity() {
         when (e) {
             is GameEvent.CastText -> showCastText(e)
             GameEvent.PlayerDamaged -> {
+                sound.play("hurt")
                 damageFlash.animate().cancel()
                 damageFlash.alpha = 0.38f
                 damageFlash.animate().alpha(0f).setDuration(320).start()
             }
+            GameEvent.CastFire -> sound.play("fire")
+            GameEvent.CastLightning -> sound.play("lightning")
+            GameEvent.CastFreeze -> sound.play("freeze")
+            GameEvent.Hit -> sound.play("hit")
+            GameEvent.EnemyDie -> sound.playDie()
+            is GameEvent.Fizzle -> sound.play("fizzle", if (e.lowPitch) 0.7f else 1f)
+            GameEvent.WaveUp -> sound.play("wave")
+            GameEvent.GameOver -> sound.play("over")
         }
     }
 
@@ -277,10 +339,17 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        if (::sound.isInitialized) sound.onActivityResume()
     }
 
     override fun onPause() {
+        if (::sound.isInitialized) sound.onActivityPause()
         glView.onPause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (::sound.isInitialized) sound.release()
+        super.onDestroy()
     }
 }

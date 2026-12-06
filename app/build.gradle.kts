@@ -11,8 +11,8 @@ android {
         applicationId = "com.aramxbt.sihirjari"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "3.0-Sound"
     }
 
     buildTypes {
